@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      run_smoke:
+        description: 'Executar testes de produção pela Vercel (somente na main)'
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-cd-backend-${{ github.ref }}
@@ -145,83 +150,14 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy:
-    name: Deploy em Produção via SSH (WEB-04)
+  production-smoke:
+    name: Testes manuais de produção via Vercel (WEB-05)
     needs: build-docker
     runs-on: ubuntu-latest
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.run_smoke
     environment: production
 
     steps:
-      - name: Validar secrets e variáveis obrigatórias de deploy
-        env:
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
-          PROD_BASE_URL: ${{ vars.PROD_BASE_URL || secrets.PROD_BASE_URL }}
-        run: |
-          for var in SSH_HOST SSH_USER SSH_PRIVATE_KEY PROD_BASE_URL; do
-            if [ -z "${!var}" ]; then
-              echo "Erro: secret/variável ${var} não configurada no environment production."
-              exit 1
-            fi
-          done
-
-      - name: Deploy atômico na VPS via SSH
-        uses: appleboy/ssh-action@v1.1.0
-        env:
-          API_IMAGE_TAG: ${{ needs.build-docker.outputs.sha_tag }}
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          port: ${{ secrets.SSH_PORT || 22 }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script_stop: true
-          envs: API_IMAGE_TAG,DOCKERHUB_USERNAME,DOCKERHUB_TOKEN
-          script: |
-            set -euo pipefail
-            cd ~/app/iougurt
-
-            if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
-              echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-            fi
-
-            PREV_IMAGE="$(docker inspect --format='{{.Config.Image}}' iougurt-api 2>/dev/null || true)"
-            TARGET_TAG="${API_IMAGE_TAG:-latest}"
-
-            echo "Baixando imagem da API (tag: ${TARGET_TAG})..."
-            API_IMAGE_TAG="$TARGET_TAG" docker compose pull api
-
-            rollback() {
-              echo "Falha ao subir a nova versão da API. Logs recentes:"
-              docker compose logs --tail=80 api || true
-              if [ -n "$PREV_IMAGE" ]; then
-                PREV_TAG="${PREV_IMAGE##*:}"
-                echo "Executando rollback para ${PREV_IMAGE}..."
-                API_IMAGE_TAG="$PREV_TAG" docker compose up -d --wait --wait-timeout 90 --no-deps api || true
-              fi
-              exit 1
-            }
-
-            trap rollback ERR
-
-            API_IMAGE_TAG="$TARGET_TAG" docker compose up -d --wait --wait-timeout 90 --no-deps api
-            docker compose exec -T api wget -qO- http://127.0.0.1:3000/health/ready
-
-            trap - ERR
-
-            if [ -f .env ]; then
-              if grep -q '^API_IMAGE_TAG=' .env; then
-                sed -i "s/^API_IMAGE_TAG=.*/API_IMAGE_TAG=${TARGET_TAG}/" .env
-              else
-                echo "API_IMAGE_TAG=${TARGET_TAG}" >> .env
-              fi
-            fi
-
-            docker image prune -f
-
       - name: Checkout para executar Smoke Check externo
         uses: actions/checkout@v4
         with:
@@ -232,9 +168,9 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: Validação pós-deploy da API em Produção (WEB-05 Camada 1)
+      - name: Validação da API em Produção (WEB-05 Camada 1)
         env:
-          PROD_BASE_URL: ${{ vars.PROD_BASE_URL || secrets.PROD_BASE_URL }}
+          PROD_BASE_URL: ${{ vars.PROD_BASE_URL || secrets.PROD_BASE_URL || 'https://frontend-six-jade-78.vercel.app' }}
           PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
           PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
           EXPECT_SWAGGER_DISABLED: ${{ vars.EXPECT_SWAGGER_DISABLED || 'true' }}
