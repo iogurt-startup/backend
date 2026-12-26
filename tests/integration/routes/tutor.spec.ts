@@ -227,6 +227,7 @@ describe('Tutor routes', () => {
         .mockResolvedValueOnce(createdUser as never)
 
       prismaMock.user.create.mockResolvedValue(createdUser as never)
+      prismaMock.tutor.updateMany.mockResolvedValue({ count: 1 } as never)
 
       prismaMock.passwordToken.updateMany.mockResolvedValue({ count: 0 } as never)
       prismaMock.passwordToken.create.mockResolvedValue({
