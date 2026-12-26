@@ -5,9 +5,10 @@ import { SendFirstAccessInviteUseCase } from '../../auth/useCases/sendFirstAcces
 
 vi.mock('../../../config/prisma', () => ({
   prisma: {
+    $transaction: vi.fn(),
     tutor: {
       findUnique: vi.fn(),
-      update: vi.fn(),
+      updateMany: vi.fn(),
     },
     user: {
       findUnique: vi.fn(),
@@ -23,6 +24,8 @@ describe('CreateTutorAccountUseCase', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(prisma.$transaction).mockImplementation(async (run) => run(prisma))
+    vi.mocked(prisma.tutor.updateMany).mockResolvedValue({ count: 1 })
     sendInviteMock = {
       execute: vi.fn().mockResolvedValue({
         token: 'fake-jwt-token',
@@ -69,9 +72,9 @@ describe('CreateTutorAccountUseCase', () => {
     expect(prisma.user.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ email }),
     })
-    expect(prisma.tutor.update).toHaveBeenCalledWith({
-      where: { id: tutorId },
-      data: { email },
+    expect(prisma.tutor.updateMany).toHaveBeenCalledWith({
+      where: { id: tutorId, clinicId: AUTH.userClinicId, userId: null, deletedAt: null, email: null },
+      data: { email, userId: 'user-1' },
     })
 
     expect(sendInviteMock.execute).toHaveBeenCalledWith({

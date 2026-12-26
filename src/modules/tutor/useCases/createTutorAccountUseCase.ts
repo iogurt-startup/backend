@@ -38,7 +38,7 @@ export class CreateTutorAccountUseCase {
       include: { clinic: true },
     })
 
-    if (!tutor) {
+    if (!tutor || tutor.deletedAt) {
       throw Errors.notFound('Tutor não encontrado.')
     }
 
@@ -59,26 +59,28 @@ export class CreateTutorAccountUseCase {
     const randomPassword = randomBytes(16).toString('hex')
     const passwordHash = await bcrypt.hash(randomPassword, 8)
 
-    const user = await prisma.user.create({
-      data: {
-        email: normalizedEmail,
-        passwordHash,
-        name: tutor.fullName,
-        role: 'TUTOR',
-        clinicId: tutor.clinicId,
-        tutorAccount: {
-          connect: { id: tutorId },
+    const user = await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          email: normalizedEmail,
+          passwordHash,
+          name: tutor.fullName,
+          role: 'TUTOR',
+          clinicId: tutor.clinicId,
         },
-      },
-    })
-
-    // Sincroniza o e-mail no cadastro do Tutor se não estiver preenchido
-    if (!tutor.email) {
-      await prisma.tutor.update({
-        where: { id: tutorId },
-        data: { email: normalizedEmail },
       })
-    }
+
+      const { count } = await tx.tutor.updateMany({
+        where: { id: tutorId, clinicId: userClinicId, userId: null, deletedAt: null, email: tutor.email },
+        data: { userId: user.id, email: tutor.email || normalizedEmail },
+      })
+
+      if (count !== 1) {
+        throw Errors.conflict('O cadastro do tutor mudou. Atualize a página e tente novamente.')
+      }
+
+      return user
+    })
 
     const sendInviteUseCase =
       this.sendFirstAccessInviteUseCase ?? makeSendFirstAccessInviteUseCase()

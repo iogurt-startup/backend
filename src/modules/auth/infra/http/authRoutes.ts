@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import '@fastify/rate-limit'
 import { registerOwnerController, registerOwnerBodySchema } from './controllers/registerOwnerController'
 import { registerVetController, registerVetBodySchema } from './controllers/registerVetController'
+import { registerTutorController, registerTutorBodySchema } from './controllers/registerTutorController'
 import { authenticateController, authenticateBodySchema } from './controllers/authenticateController'
 import { refreshTokenController, refreshTokenBodySchema } from './controllers/refreshTokenController'
 import { logoutController } from './controllers/logoutController'
@@ -36,6 +37,15 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       body: registerVetBodySchema,
     },
   }, registerVetController)
+
+  app.post('/register/tutor', {
+    config: { rateLimit: { max: 5, timeWindow: '15 minutes' } },
+    schema: {
+      tags: ['Auth'],
+      summary: 'Solicitar primeiro acesso do tutor pelo e-mail cadastrado na clínica',
+      body: registerTutorBodySchema,
+    },
+  }, registerTutorController)
 
   app.post('/login', {
     schema: {

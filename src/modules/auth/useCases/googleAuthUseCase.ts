@@ -71,6 +71,10 @@ export class GoogleAuthUseCase {
       isNewUser = true
     }
 
+    if (user.role === 'TUTOR') {
+      throw new AppError('Use e-mail e senha para entrar no Portal do Tutor.', 403)
+    }
+
     // 3. Gera refresh token
     const tokenValue = randomBytes(32).toString('hex')
     const expiresAt = new Date()
